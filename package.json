@@ -1,0 +1,47 @@
+{
+  "name": "night-werewolf",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "description": "暗夜狼人 V2.0：线下聚会的手机网页狼人杀，真人法官总控 + AI 语音法官",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "node scripts/build.mjs",
+    "start": "node server/index.js",
+    "typecheck": "node node_modules/typescript/bin/tsc --noEmit",
+    "test": "node server/test/engine.test.js && node server/test/api.test.js && node --test server/test/offline.test.js && node --test server/test/audio.test.js",
+    "verify:audio": "node server/test/verify-media.mjs",
+    "test:audio": "node --test server/test/audio.test.js",
+    "test:engine": "node server/test/engine.test.js",
+    "test:api": "node server/test/api.test.js",
+    "test:offline": "node --test server/test/offline.test.js",
+    "test:offline:browser": "node server/test/offline-browser.mjs",
+    "smoke": "node scripts/build.mjs && node scripts/dom-smoke.mjs && node scripts/flow-smoke.mjs",
+    "smoke:dom": "node scripts/dom-smoke.mjs",
+    "smoke:flow": "node scripts/flow-smoke.mjs"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "howler": "^2.2.4",
+    "qrcode": "^1.5.4",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "react-router-dom": "^7.9.1",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "@rollup/plugin-commonjs": "^29.1.0",
+    "@rollup/plugin-node-resolve": "^16.0.3",
+    "@rollup/plugin-replace": "^6.0.3",
+    "@types/howler": "^2.2.13",
+    "@types/react": "^19.1.13",
+    "@types/react-dom": "^19.1.9",
+    "jsdom": "^31.0.1",
+    "playwright": "^1.65.2",
+    "rollup": "^4.70.0",
+    "typescript": "^5.9.2"
+  }
+}
