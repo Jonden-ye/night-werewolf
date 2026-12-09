@@ -60,7 +60,7 @@ try {
     playerCount: 6,
     roleCounts: { wolf: 2, villager: 2, seer: 1, witch: 1, hunter: 0, idiot: 0, guard: 0 },
     winCondition: 'city',
-    sheriffEnabled: false,
+    sheriffEnabled: true,
     selfDestructEnabled: false,
   };
   const created = await request('/api/rooms', { body: { nickname: '测试法官', name: 'V3 第四轮音频验收', config } });
@@ -106,6 +106,19 @@ try {
   const wolf2 = wolves[1];
   const villager = roles.find((p) => p.role === 'villager').seat;
   const player = players.find(({ seat }) => seat === villager);
+  await player.page.goto(origin + '/join?code=000000');
+  assert.equal(await player.page.getByRole('link', { name: /^继续房间/ }).count(), 0);
+  await player.page.evaluate((code) => localStorage.setItem('night-werewolf.recent-room',
+    JSON.stringify({ code, at: Date.now() - 31 * 60_000 })), code);
+  await player.page.goto(origin);
+  await player.page.getByRole('heading', { name: '暗夜狼人', exact: true }).waitFor();
+  assert.equal(await player.page.getByRole('link', { name: /^继续房间/ }).count(), 0);
+  for (const path of [`/join?code=${code}`, '/', '/join']) {
+    await player.page.goto(origin + path);
+    await player.page.getByRole('link', { name: `继续房间 ${code} · ${villager} 号` }).click({ timeout: 5000 });
+    await player.page.locator('.chip').filter({ hasText: '实时同步' }).waitFor();
+    assert.equal(await player.page.evaluate((code) => localStorage.getItem(`night-werewolf.token.${code}`), code), player.token);
+  }
   assert.equal((await game(player.token)).myRole, 'villager');
   assert.equal((await game(player.token)).judge, undefined);
   assert.equal(await player.page.evaluate(() => window.__directorAudio), undefined);
@@ -219,8 +232,11 @@ try {
   assert.equal(await judge.evaluate(() => window.__directorAudio?.bgmStatus), 'idle');
 
   // 记录狼刀并验证刷新后不自动播放旧台词
-  await judge.getByLabel('行动目标座位').selectOption(String(villager));
-  await button('确认记录').click();
+  for (const seat of wolves) {
+    const wolfPage = players.find((p) => p.seat === seat).page;
+    await wolfPage.locator('.action-panel .seat.selectable').filter({ hasText: `玩家${villager}` }).click();
+    await button(`确认袭击 ${villager} 号`, wolfPage).click();
+  }
   await until(async () => (await game()).judge.night.wolfTarget === villager);
   await judge.reload();
   await judge.getByText(/已记录 · 选择/).waitFor();
@@ -236,6 +252,8 @@ try {
   // 女巫睁眼必须播完，随后由法官记录用药。
   await button('确认进入下一阶段').click();
   await until(async () => (await game()).phase === 'NIGHT_WITCH');
+  const witchPage = players.find((p) => p.seat === roles.find((r) => r.role === 'witch').seat).page;
+  await witchPage.getByText(`今晚被袭击的是 ${villager} 号`, { exact: true }).waitFor();
   assert.equal(await judge.locator('[aria-current=step]').innerText(), '2 · 女巫睁眼（当前）');
   await playPhaseVoice('witch_open');
   assert.equal((await game()).phase, 'NIGHT_WITCH');
@@ -270,7 +288,24 @@ try {
 
   // 第 1 天白天：无倒计时发言 -> 手机投票放逐 wolf1
   await button('确认进入下一阶段').click();
+  await until(async () => (await game()).phase === 'SHERIFF_ELECTION_SIGNUP');
+  async function judgeAction(type, payload = {}) {
+    const state = await game();
+    const reply = await action(judgeToken, type, { gameId: state.gameId, version: state.stateVersion, ...payload });
+    assert.equal(reply.status, 200, reply.body.error);
+  }
+  await judgeAction('sheriff.signup', { seat: villager });
+  await judgeAction('advance');
+  await judgeAction('speech.next');
+  await judgeAction('advance');
+  const electionBallot = (await game()).ballotId;
+  for (const voter of players.filter((p) => p.seat !== villager)) {
+    assert.equal((await action(voter.token, 'sheriff.vote', { target: villager, ballotId: electionBallot })).status, 200);
+  }
+  await judgeAction('advance');
+  await button(`警左 · 从 ${villager % 6 + 1} 号开始`, player.page).click();
   await until(async () => (await game()).phase === 'DAY_SPEECH');
+  assert.equal((await game()).speechOrder.at(-1), villager);
   assert.equal(await judge.getByRole('button', { name: '播放本环节配乐 · 黎明曙光' }).isVisible(), true);
   await playPhaseVoice('day_speech');
   assert.equal((await game()).speechIndex, 0);
@@ -295,10 +330,18 @@ try {
     }
   }));
   await until(async () => (await game()).progress?.voted === 6);
+  assert.equal((await game(player.token)).publishedVotes.length, 1);
+  assert.equal((await game(player.token)).vote.ballots, null);
   // 全员投完仅待确认，不自动推进
   assert.equal((await game(player.token)).phase, 'VOTING');
   await button('确认公布放逐票型').click();
   await until(async () => (await game(player.token)).vote?.revealed);
+  for (const page of [player.page, judge]) {
+    const published = page.getByRole('region', { name: '已公布票型' });
+    for (const { seat } of players) {
+      await published.getByText(seat === wolf1 ? `${seat} 号弃票` : `${seat} 号投给 ${wolf1} 号${seat === villager ? '（警长 1.5 票）' : ''}`, { exact: true }).waitFor();
+    }
+  }
   await button('确认处理放逐结果').click();
   await until(async () => !(await game()).aliveSeats.includes(wolf1));
   await button('确认遗言结束').click();
@@ -310,11 +353,12 @@ try {
   await button('确认闭眼 · 进入夜间行动').click();
   await until(async () => (await game()).phase === 'NIGHT_WEREWOLF');
   // 孤狼 wolf2 空刀
-  await button('确认空刀').click();
+  await button('选择空刀', players.find((p) => p.seat === wolf2).page).click();
   await until(async () => (await game()).judge.night.records?.wolf?.action === 'pass');
   await button('确认进入下一阶段').click();
   await until(async () => (await game()).phase === 'NIGHT_WITCH');
   // 女巫毒杀最后一名狼人 wolf2 -> 结算后进入 WIN_REVIEW
+  assert.equal((await game(players.find((p) => p.page === witchPage).token)).myTask, null);
   await judge.getByLabel('选择女巫行动').selectOption('poison');
   await judge.getByLabel('行动目标座位').selectOption(String(wolf2));
   await button('确认记录').click();

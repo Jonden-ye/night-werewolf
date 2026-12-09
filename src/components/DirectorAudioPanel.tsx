@@ -71,6 +71,9 @@ export function LobbyAudioCard({ audio }: { audio: DirectorAudioController }) {
       )}
 
       <p className="tiny muted">试听台词：{welcomeLine.text}</p>
+      <p className="tiny dim" style={{ marginTop: -4 }}>
+        点击「播放古堡序章」开启后将全程循环播放，并在黑夜 / 白天 / 投票 / 胜利阶段自动切换对应配乐。
+      </p>
       <div className="director-actions">
         <button
           type="button"
@@ -296,10 +299,18 @@ export function DirectorAudioConsole({
 
         <div className="director-bgm-bar">
           {recBgm && <button type="button" className="btn btn-gold director-bgm-main"
-            disabled={audio.ownedByOtherDevice || audio.emergencyMuted || (audio.activeBgmId === recBgm.id && ['playing', 'loading'].includes(audio.bgmStatus))}
+            disabled={audio.ownedByOtherDevice || audio.emergencyMuted}
             onClick={() => audio.activeBgmId === recBgm.id && audio.bgmStatus === 'paused' ? audio.togglePauseBgm() : selectBgm(recBgm.id)}>
             播放本环节配乐 · {recBgm.name}
           </button>}
+          <button
+            type="button"
+            className={`btn btn-sm ${audio.prefs.bgmAutoSwitch ? 'btn-purple' : 'btn-ghost'}`}
+            aria-pressed={audio.prefs.bgmAutoSwitch}
+            onClick={() => audio.updatePrefs({ bgmAutoSwitch: !audio.prefs.bgmAutoSwitch })}
+          >
+            {audio.prefs.bgmAutoSwitch ? '自动切歌：开' : '自动切歌：关'}
+          </button>
           <button
             type="button"
             className="btn btn-ghost btn-sm"
@@ -449,7 +460,7 @@ export function DirectorAudioConsole({
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              onClick={() => audio.updatePrefs({ voiceVolume: 0.85, bgmVolume: 0.20, sfxVolume: 0.25, sfxEnabled: true, bgmLoop: true })}
+              onClick={() => audio.updatePrefs({ voiceVolume: 0.85, bgmVolume: 0.20, sfxVolume: 0.25, sfxEnabled: true, bgmLoop: true, bgmAutoSwitch: true })}
             >
               恢复推荐音量（85% / 20% / 25%）
             </button>

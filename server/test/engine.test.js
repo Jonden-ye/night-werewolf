@@ -17,6 +17,7 @@ import {
   normalizeConfig,
   pendingActors,
   publishVote,
+  resolveNight,
   startGame,
   startVoting,
   submitNightAction,
@@ -200,6 +201,32 @@ test('白痴首次被放逐翻牌免死且失去投票权', () => {
   assert.equal(idiot.alive, true);
   assert.equal(idiot.canVote, false);
   assert.equal(game.phase, PHASES.NIGHT_GUARD, '翻牌后直接进入下一夜');
+});
+
+test('狼刀与毒杀仅首夜有遗言，第二天白天放逐仍有遗言', () => {
+  for (const day of [1, 2]) {
+    const game = makeGame(ten, 10);
+    startGame(game);
+    game.day = day;
+    const [killed, poisoned, exiled] = aliveByRole(game, 'villager');
+    game.night.wolfTarget = killed.seat;
+    game.night.witch = { action: 'poison', target: poisoned.seat };
+    assert.equal(resolveNight(game).ok, true);
+    assert.equal(killed.alive, false);
+    assert.equal(poisoned.alive, false);
+    const nightSeats = game.lastWordsQueue.map((entry) => entry.seat);
+    assert.deepEqual(nightSeats, day === 1 ? [killed.seat, poisoned.seat] : []);
+    if (day === 2) {
+      startVoting(game);
+      for (const voter of game.players.filter((p) => p.alive && p !== exiled)) {
+        castVote(game, voter.seat, exiled.seat);
+      }
+      assert.equal(publishVote(game).ok, true);
+      assert.equal(advance(game).ok, true);
+      assert.equal(game.phase, PHASES.LAST_WORDS);
+      assert.equal(game.lastWordsQueue[0].seat, exiled.seat);
+    }
+  }
 });
 
 test('猎人被狼刀后可开枪带走一名玩家', () => {

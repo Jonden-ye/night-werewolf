@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Icon, useToast } from '../components/ui';
 import { api, saveToken } from '../lib/api';
+import ResumeRoom from '../components/ResumeRoom';
 
 const ART = '/assets/werewolf';
 
@@ -80,6 +81,7 @@ export default function Home() {
             <p className="home-tagline">线下面杀发牌 · AI 语音法官</p>
             <p className="home-summary">扫码入座 · 手机投票 · 真人法官控场</p>
 
+            <ResumeRoom />
             <div className="home-actions">
               <Link to="/create" className="home-button home-button-gold">
                 <Icon.Plus size={19} />创建房间

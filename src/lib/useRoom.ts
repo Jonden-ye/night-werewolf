@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type RoomView } from './api';
+import { api, rememberRoom, type RoomView } from './api';
 
 export type ConnState = 'connecting' | 'live' | 'offline' | 'expired' | 'closed';
 
@@ -40,6 +40,7 @@ export function useRoom(code: string | undefined, token: string | null, options:
       setError(null);
     };
     ws.onmessage = (ev) => {
+      if (socketRef.current !== ws) return;
       let msg: any;
       try {
         msg = JSON.parse(ev.data);
@@ -63,6 +64,7 @@ export function useRoom(code: string | undefined, token: string | null, options:
       }
     };
     ws.onclose = () => {
+      if (socketRef.current !== ws) return;
       socketRef.current = null;
       if (closedRef.current) return;
       setConn('offline');
@@ -91,7 +93,24 @@ export function useRoom(code: string | undefined, token: string | null, options:
   useEffect(() => {
     closedRef.current = false;
     connect();
+    const resume = () => {
+      if (!code || !token || closedRef.current) return;
+      socketRef.current?.close();
+      socketRef.current = null;
+      setConn('connecting');
+      connect();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') resume();
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted && document.visibilityState === 'visible') resume();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pageshow', onPageShow);
     return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pageshow', onPageShow);
       closedRef.current = true;
       if (timerRef.current) window.clearTimeout(timerRef.current);
       if (socketRef.current) {
@@ -103,7 +122,20 @@ export function useRoom(code: string | undefined, token: string | null, options:
         socketRef.current = null;
       }
     };
-  }, [connect]);
+  }, [code, token, connect]);
+
+  const activeCode = view?.code;
+  useEffect(() => {
+    if (!code || code !== activeCode || !token || closedRef.current) return;
+    const remember = () => rememberRoom(code);
+    if (document.visibilityState === 'visible') remember();
+    document.addEventListener('visibilitychange', remember);
+    window.addEventListener('pagehide', remember);
+    return () => {
+      document.removeEventListener('visibilitychange', remember);
+      window.removeEventListener('pagehide', remember);
+    };
+  }, [code, token, activeCode]);
 
   const refresh = useCallback(async () => {
     if (!code || !token) return;

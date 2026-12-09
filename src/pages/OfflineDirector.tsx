@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import PublishedVotes from '../components/PublishedVotes';
 import {
   DirectorAudioConsole,
   DirectorVoiceSection,
@@ -69,7 +70,7 @@ function ActionRecord({ game, judge, send, disabled }: { game: Game; judge: Judg
       <h2>夜间行动记录 · {roleName}</h2>
       {night.seat == null ? <p>本环节无存活角色可行动。按现场节奏确认继续。</p> : night.recorded ? (
         <p role="status">已记录 · {record ? INTERACTION_LABELS[record.action] : '行动'}{record?.target != null ? ` ${record.target} 号` : ''}{check && night.role === 'seer' ? ` · ${check.isWolf ? '狼人' : '好人'}（仅法官可见）` : ''}</p>
-      ) : <>
+      ) : night.role === 'wolf' ? <p>等待所有存活狼人在各自手机上确认同一目标或一致空刀。</p> : <>
         {witch && <>
           <p>狼刀 {wolfTarget == null ? '无' : `${wolfTarget} 号`} · 解药{judge.witch.antidote ? '可用' : '已用'} · 毒药{judge.witch.poison ? '可用' : '已用'}</p>
           <select className="input" aria-label="选择女巫行动" value={action} onChange={(event) => { setAction(event.target.value); setTarget(''); }}>
@@ -83,7 +84,7 @@ function ActionRecord({ game, judge, send, disabled }: { game: Game; judge: Judg
           <button className="btn btn-gold" disabled={disabled || !target || !effectiveAction}
             onClick={() => void send('night.record', { action: effectiveAction, target: chosen })}>确认记录</button>
           <button className="btn btn-ghost" disabled={disabled} onClick={() => void send('night.record', { action: 'pass' })}>
-            {night.role === 'wolf' ? '确认空刀' : '确认放弃'}
+            确认放弃
           </button>
         </div>
       </>}
@@ -141,13 +142,13 @@ function currentFlowStageKey(phase: string): (typeof FLOW_STAGES)[number]['key']
   if (phase === 'DEALING') return 'deal';
   if (phase.startsWith('NIGHT_') || phase === 'NEXT_NIGHT') return 'night';
   if (phase === 'DAY_ANNOUNCEMENT' || phase === 'SHERIFF_ELECTION_SIGNUP') return 'dawn';
-  if (SPEECH_PHASES.includes(phase) || phase === 'LAST_WORDS') return 'speech';
+  if (SPEECH_PHASES.includes(phase) || phase === 'LAST_WORDS' || phase === 'SHERIFF_DIRECTION') return 'speech';
   if (phase === 'VOTING' || phase === 'SHERIFF_ELECTION_VOTE' || phase === 'VOTE_RESULT' || phase === 'HUNTER_ACTION') return 'vote';
   return 'over';
 }
 
 function primaryAction(game: Game, judge: Judge) {
-  if (game.badgePending || ['GAME_OVER', 'HUNTER_ACTION'].includes(game.phase)) return null;
+  if (game.badgePending || ['GAME_OVER', 'HUNTER_ACTION', 'SHERIFF_DIRECTION'].includes(game.phase)) return null;
   if (SPEECH_PHASES.includes(game.phase)) {
     if (game.speechDone) return { label: game.phase === 'SHERIFF_ELECTION_SPEECH' ? '确认开启警长投票' : '确认开启放逐投票', type: 'advance' };
     return { label: '确认本位发言结束', type: 'speech.next' };
@@ -194,7 +195,7 @@ export default function OfflineDirector({ view, send, busy, audio }: Props) {
   else if (night) {
     const role = ROLE_SKINS[night.role].name;
     guidance = night.seat == null ? `照常播报「${role}睁眼」和「${role}闭眼」，然后确认继续。` : needsRecord
-      ? `播报「${role}睁眼」，等待示意并记录行动。`
+      ? night.role === 'wolf' ? '请狼人睁眼，在手机上统一选刀。' : `播报「${role}睁眼」，等待示意并记录行动。`
       : `播报「${role}闭眼」，现场确认后${nextStep ? '请' + ROLE_SKINS[nextStep.role].name + '睁眼' : '核对夜间结算'}。`;
   } else if (SPEECH_PHASES.includes(phase)) {
     guidance = game.speechDone ? '本轮发言结束，请确认后开启投票。' : `请 ${game.currentSpeaker ?? '—'} 号发言。说完后点「确认本位发言结束」。`;
@@ -255,6 +256,7 @@ export default function OfflineDirector({ view, send, busy, audio }: Props) {
           }}>{primary.label}</button>
       </div>}
     </div>
+    <PublishedVotes votes={game.publishedVotes} />
     <DirectorAudioConsole audio={audio} game={game} config={judge.config} />
     <section className="panel director-card" aria-label="玩家座位与存活">
       <h2>玩家座位</h2>
@@ -273,9 +275,6 @@ export default function OfflineDirector({ view, send, busy, audio }: Props) {
       {game.winner && <VictoryScene winner={game.winner} reason={game.winReason} />}
       <button className="btn btn-gold" disabled={disabled} onClick={() => void send('reset')}>再来一局</button>
     </section>}
-    {!!game.publishedVotes?.length && <details className="panel director-card"><summary>历史票型</summary>
-      <ul className="director-list">{game.publishedVotes.map((vote) => <li key={`${vote.day}:${vote.kind}:${vote.round}`}>第 {vote.day} 天 · {vote.kind === 'sheriff' ? '警长' : '放逐'}第 {vote.round} 轮 · {vote.result.counts.filter((item) => item.votes > 0).map((item) => `${item.seat} 号 ${item.votes} 票`).join('、') || '无有效票'}</li>)}</ul>
-    </details>}
     <details className="panel director-card"><summary>行动与审计记录</summary>
       <ul className="director-list">{[...judge.events].reverse().slice(0, 30).map((event) => <li key={event.id}>{clock(event.at)} · {event.text}</li>)}
         {[...judge.audit].reverse().slice(0, 30).map((event) => <li key={`audit:${event.id}`}>{clock(event.at)} · {event.text ?? event.action}</li>)}</ul>
@@ -284,8 +283,6 @@ export default function OfflineDirector({ view, send, busy, audio }: Props) {
       <div className="director-actions">
         {judge.config.selfDestructEnabled && ['DAY_SPEECH', 'PK_SPEECH'].includes(phase) &&
           <button className="btn btn-ghost" disabled={disabled || !wolfSeats.length} onClick={() => open('self-destruct')}>记录现场自爆</button>}
-        {phase === 'DAY_SPEECH' && game.sheriffSeat != null && !game.speechDone &&
-          <button className="btn btn-ghost" disabled={disabled} onClick={() => void send('speech.reverse')}>调整剩余发言方向</button>}
         <button className="btn btn-danger" disabled={disabled} onClick={() => open('finish')}>提前结束本局</button>
       </div>
     </details>}

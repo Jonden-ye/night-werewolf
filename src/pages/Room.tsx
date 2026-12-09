@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { clearToken, readToken, api, type RulesDoc } from '../lib/api';
 import { useRoom } from '../lib/useRoom';
@@ -9,6 +9,7 @@ import JudgeConsole from './JudgeConsole';
 import OfflineDirector from './OfflineDirector';
 import { unlockVoice } from '../lib/speech';
 import { useDirectorAudio } from '../lib/directorVoice';
+import { recommendStageAudio, type BgmId } from '../lib/audioCatalog';
 import type { RoomView } from '../lib/api';
 
 function OfflineJudgeHost({
@@ -38,6 +39,27 @@ function OfflineJudgeHost({
     }
     prevGameId.current = gameId;
   }, [audio, gameId, prevGameId]);
+
+  const targetBgmId: BgmId | null = recommendStageAudio(view.status === 'lobby' ? null : view.game).recommendedBgmId;
+  const prevTargetBgmRef = useRef<BgmId | null>(targetBgmId);
+  useEffect(() => {
+    const prev = prevTargetBgmRef.current;
+    prevTargetBgmRef.current = targetBgmId;
+    if (!targetBgmId || prev === targetBgmId) return;
+    if (!audio.prefs.bgmAutoSwitch) return;
+    if (audio.ownedByOtherDevice || audio.emergencyMuted) return;
+    if (!['playing', 'loading'].includes(audio.bgmStatus)) return;
+    if (audio.activeBgmId === targetBgmId) return;
+    void audio.playBgm(targetBgmId);
+  }, [
+    targetBgmId,
+    audio.prefs.bgmAutoSwitch,
+    audio.ownedByOtherDevice,
+    audio.emergencyMuted,
+    audio.bgmStatus,
+    audio.activeBgmId,
+    audio.playBgm,
+  ]);
 
   if (view.status === 'lobby') {
     return <Lobby view={view} send={send} busy={busy} isJudge selfId={selfId} audio={audio} />;

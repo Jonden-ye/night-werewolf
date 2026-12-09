@@ -19,6 +19,7 @@ export interface AudioPrefs {
   sfxVolume: number;
   sfxEnabled: boolean;
   bgmLoop: boolean;
+  bgmAutoSwitch: boolean;
 }
 
 const PREFS_KEY = 'night-werewolf.audio.prefs.v3';
@@ -34,6 +35,7 @@ const DEFAULT_PREFS: AudioPrefs = {
   sfxVolume: 0.25,
   sfxEnabled: true,
   bgmLoop: true,
+  bgmAutoSwitch: true,
 };
 
 function clamp01(val: number, fallback: number): number {
@@ -53,6 +55,7 @@ function loadPrefs(): AudioPrefs {
       sfxVolume: clamp01(Number(parsed.sfxVolume), DEFAULT_PREFS.sfxVolume),
       sfxEnabled: parsed.sfxEnabled !== false,
       bgmLoop: parsed.bgmLoop !== false,
+      bgmAutoSwitch: parsed.bgmAutoSwitch !== false,
     };
   } catch {
     return DEFAULT_PREFS;
@@ -747,6 +750,7 @@ export function useDirectorAudio(options: DirectorAudioOptions) {
         sfxVolume: patch.sfxVolume !== undefined ? clamp01(patch.sfxVolume, prev.sfxVolume) : prev.sfxVolume,
         sfxEnabled: patch.sfxEnabled !== undefined ? patch.sfxEnabled : prev.sfxEnabled,
         bgmLoop: patch.bgmLoop !== undefined ? patch.bgmLoop : prev.bgmLoop,
+        bgmAutoSwitch: patch.bgmAutoSwitch !== undefined ? patch.bgmAutoSwitch : prev.bgmAutoSwitch,
       };
       prefsRef.current = next;
       savePrefs(next);

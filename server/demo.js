@@ -486,6 +486,17 @@ function stepBody(code, room, game, judge) {
 
 function stepJudgePractice(code, room, game) {
   const bots = botSeats(room);
+  if (game.phase === engine.PHASES.SHERIFF_DIRECTION && bots.has(game.sheriff.seat)) {
+    roomAction(room, memberBySeat(room, game.sheriff.seat), 'sheriff.direction', { side: 'left', gameId: game.id, day: game.day });
+    return;
+  }
+  if (game.phase === engine.PHASES.NIGHT_WEREWOLF && !game.night.offlineRecord?.wolf) {
+    const target = game.players.find((player) => player.alive && player.camp === 'good')?.seat ?? null;
+    for (const wolf of engine.aliveByRole(game, 'wolf').filter((player) => bots.has(player.seat))) {
+      roomAction(room, memberBySeat(room, wolf.seat), 'wolf.choose', { gameId: game.id, day: game.day, target });
+    }
+    return;
+  }
   if (game.phase !== engine.PHASES.VOTING && game.phase !== engine.PHASES.SHERIFF_ELECTION_VOTE) return;
   const pending = engine.pendingActors(game).filter((seat) => bots.has(seat));
   if (!pending.length) return;

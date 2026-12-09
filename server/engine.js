@@ -20,6 +20,7 @@ export const PHASES = {
   SHERIFF_SIGNUP: 'SHERIFF_ELECTION_SIGNUP',
   SHERIFF_SPEECH: 'SHERIFF_ELECTION_SPEECH',
   SHERIFF_VOTE: 'SHERIFF_ELECTION_VOTE',
+  SHERIFF_DIRECTION: 'SHERIFF_DIRECTION',
   // 同一组阶段的两套写法都保留：代码里既有 SHERIFF_VOTE，也有 SHERIFF_ELECTION_VOTE。
   // 之前只有前者，用后者 setPhase 会把阶段写成 undefined，导致 12 人局卡死在警长报名。
   SHERIFF_ELECTION_SIGNUP: 'SHERIFF_ELECTION_SIGNUP',
@@ -53,6 +54,7 @@ export const PHASE_META = {
   SHERIFF_ELECTION_SIGNUP: { name: '警长报名', short: '警长报名', night: false, hint: '愿意竞选警长的玩家报名。' },
   SHERIFF_ELECTION_SPEECH: { name: '警长竞选发言', short: '竞选发言', night: false, hint: '竞选者依次发言，不限时。' },
   SHERIFF_ELECTION_VOTE: { name: '警长投票', short: '警长投票', night: false, hint: '所有有投票权的存活玩家投票。' },
+  SHERIFF_DIRECTION: { name: '警长选择发言方向', short: '定序', night: false, hint: '请在任警长在手机选择警左或警右，然后开始发言。' },
   DAY_SPEECH: { name: '自由发言', short: '自由发言', night: false, hint: '自由发言不限时，由法官手动推进。' },
   PK_SPEECH: { name: 'PK 发言', short: 'PK', night: false, hint: '平票玩家依次发言，不限时。' },
   VOTING: { name: '白天投票', short: '投票', night: false, hint: '存活且有投票权的玩家投票。' },
@@ -494,15 +496,13 @@ export function recordOfflineNight(game, judgeMemberId, payload) {
   if (!game.offline || !state || state.seat == null) return fail('当前没有需要记录的夜间行动。');
   if (state.recorded) return fail('本环节已经记录。');
   const { role, seat } = state;
+  if (role === 'wolf') return fail('请等待存活狼人在各自手机上达成一致。');
   const { action } = payload;
   const target = Number(payload.target);
   const allowed = role === 'witch' ? ['save', 'poison', 'pass'] : ['select', 'pass'];
   if (!allowed.includes(action)) return fail('请选择合法行动或放弃。');
   let result;
-  if (role === 'wolf') {
-    if (action !== 'pass' && !bySeat(game, target)?.alive) return fail('请选择一名存活玩家作为袭击目标。');
-    game.night.wolfTarget = action === 'pass' ? null : target;
-  } else if (role === 'witch' || action !== 'pass') {
+  if (role === 'witch' || action !== 'pass') {
     result = submitNightAction(game, seat, { action: action === 'pass' ? 'none' : action, target });
     if (!result.ok) return result;
   }
@@ -516,6 +516,25 @@ export function recordOfflineNight(game, judgeMemberId, payload) {
     after: { role, team: role === 'wolf', ...game.night.offlineRecord[role] },
   });
   return result ?? done(game);
+}
+
+export function chooseOfflineWolfTarget(game, seat, payload) {
+  if (!game.offline || game.phase !== PHASES.NIGHT_WEREWOLF || payload.gameId !== game.id || payload.day !== game.day) {
+    return fail('本轮狼人行动已结束，请刷新。');
+  }
+  const team = aliveByRole(game, 'wolf');
+  if (!team.some((wolf) => wolf.seat === seat)) return fail('仅存活狼人可选刀。');
+  const night = game.night;
+  if (night.offlineRecord?.wolf) return fail('狼队已统一目标。');
+  const target = payload.target;
+  if (target !== null && (!Number.isInteger(target) || !bySeat(game, target)?.alive)) return fail('请选择存活座位或空刀。');
+  night.wolfVotes[seat] = target;
+  if (team.every((wolf) => night.wolfVotes[wolf.seat] === target)) {
+    night.wolfTarget = target;
+    (night.offlineRecord ??= {}).wolf = { action: target === null ? 'pass' : 'select', target };
+  }
+  judgeEvent(game, `狼人 ${seat} 号选择${target === null ? '空刀' : target + ' 号'}。`, 'night.wolf');
+  return done(game);
 }
 
 function nextNightPhase(game, from) {
@@ -719,7 +738,9 @@ export function resolveNight(game) {
   );
 
   for (const death of deaths) applyDeath(game, death.seat, death.reason);
-  for (const death of deaths) queueLastWords(game, death.seat, death.reason);
+  if (game.day === 1) {
+    for (const death of deaths) queueLastWords(game, death.seat, death.reason);
+  }
   if (deaths.some((d) => d.reason === 'wolf' || d.reason === 'vote')) {
     for (const death of deaths) queueHunter(game, death.seat, death.reason);
   }
@@ -1049,7 +1070,32 @@ function speechOrderFrom(game, startSeat = null) {
 }
 
 export function startDaySpeech(game, startSeat = null) {
-  const order = speechOrderFrom(game, startSeat);
+  if (game.offline && bySeat(game, game.sheriff.seat)?.alive) {
+    game.speech = { order: [], index: -1 };
+    setPhase(game, PHASES.SHERIFF_DIRECTION);
+    announce(game, `请 ${game.sheriff.seat} 号警长选择警左或警右开始发言。`);
+    return;
+  }
+  beginSpeech(game, speechOrderFrom(game, startSeat));
+}
+
+export function sheriffSpeechOrder(game, side) {
+  const [sheriff, ...others] = speechOrderFrom(game, game.sheriff.seat);
+  if (side === 'right') others.reverse();
+  return [...others, sheriff];
+}
+
+export function chooseSpeechDirection(game, seat, { side, gameId, day }) {
+  if (game.phase !== PHASES.SHERIFF_DIRECTION || gameId !== game.id || day !== game.day) return fail('当前不在本轮警长定序环节。');
+  if (seat !== game.sheriff.seat || !bySeat(game, seat)?.alive) return fail('请在任警长本人选择方向。');
+  if (side !== 'left' && side !== 'right') return fail('请选择警左或警右。');
+  const order = sheriffSpeechOrder(game, side);
+  publicEvent(game, `${seat} 号警长选择警${side === 'left' ? '左' : '右'}，从 ${order[0]} 号开始发言。`, 'speech');
+  beginSpeech(game, order);
+  return done(game);
+}
+
+function beginSpeech(game, order) {
   game.speech = { order, index: -1 };
   setPhase(game, PHASES.DAY_SPEECH);
   announce(game, `第 ${game.day} 天自由发言开始，不限时。法官请按顺序推进发言。`);
@@ -1430,7 +1476,6 @@ export function hunterShoot(game, seat, targetSeat) {
 // ---------- 复盘辅助 ----------
 
 function savePublishedVote(game, kind, vote, result, ballots = vote.ballots) {
-  if (!game.offline) return;
   (game.publishedVotes ??= []).push({
     day: game.day, kind, round: vote.round, result,
     ballots: { ...ballots },

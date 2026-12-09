@@ -393,6 +393,16 @@ export function roomAction(room, member, type, payload = {}) {
   }
 
   switch (type) {
+    case 'wolf.choose': {
+      const res = engine.chooseOfflineWolfTarget(game, seat, payload);
+      if (res.ok) touchRoom(room);
+      return res;
+    }
+    case 'sheriff.direction': {
+      const res = engine.chooseSpeechDirection(game, seat, payload);
+      if (res.ok) touchRoom(room);
+      return res;
+    }
     case 'advance': {
       if (!isJudge) return { ok: false, error: '只有法官可以推进流程。' };
       const skipReason = payload.skipReason ? String(payload.skipReason).slice(0, 60) : '';
@@ -498,6 +508,7 @@ export function roomAction(room, member, type, payload = {}) {
       return { ok: true };
     }
     case 'speech.reverse': {
+      if (game.offline) return { ok: false, error: '本轮发言方向由警长在发言前确定。' };
       if (!isJudge) return { ok: false, error: '只有法官可以调整发言方向。' };
       if (!SPEECH_PHASES.includes(game.phase)) return { ok: false, error: '当前不是发言阶段。' };
       if (!game.sheriff.seat) return { ok: false, error: '本局没有警长，不能调整发言方向。' };

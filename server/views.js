@@ -6,6 +6,7 @@ import {
   aliveSeats,
   bySeat,
   ballotId,
+  sheriffSpeechOrder,
   isNightPhase,
   offlineNightStatus,
   offlineNightSteps,
@@ -84,6 +85,12 @@ function taskFor(game, player) {
   const n = game.night;
 
   switch (game.phase) {
+    case PHASES.SHERIFF_DIRECTION:
+      if (player.alive && seat === game.sheriff.seat) return {
+        type: 'sheriff-direction', gameId: game.id,
+        targets: [sheriffSpeechOrder(game, 'left')[0], sheriffSpeechOrder(game, 'right')[0]],
+      };
+      return wait();
     case PHASES.NIGHT_GUARD:
       if (player.alive && player.role === 'guard' && !n?.guard) {
         return {
@@ -248,6 +255,7 @@ export function buildGameView(game, viewer, isJudge) {
     speechIndex: game.speech.index,
     speechNoTimer: true,
     vote: v,
+    publishedVotes: game.publishedVotes ?? [],
     progress: game.offline && !isJudge && !v?.revealed ? null : voteProgress(game),
     winner: game.winner,
     winReason: game.winReason,
@@ -264,10 +272,17 @@ export function buildGameView(game, viewer, isJudge) {
   };
 
   if (game.offline) {
-    base.publishedVotes = game.publishedVotes ?? [];
     if (privateNight) {
       base.badgePending = null;
       base.sheriffElection = null;
+      if (me?.alive && me.role === 'wolf' && game.phase === PHASES.NIGHT_WEREWOLF) {
+        base.myTask = { type: 'wolf', gameId: game.id, locked: !!game.night.offlineRecord?.wolf,
+          teammates: game.players.filter((p) => p.alive && isWolfRole(p.role)).map((p) => ({
+            seat: p.seat, alive: true, submitted: p.seat in game.night.wolfVotes, vote: game.night.wolfVotes[p.seat] ?? null,
+          })) };
+      } else if (me?.alive && me.role === 'witch' && game.phase === PHASES.NIGHT_WITCH && game.witch.antidote) {
+        base.myTask = { type: 'witch', wolfTarget: game.night.wolfTarget ?? null, selfSaveAllowed: game.day === 1 };
+      }
     }
     if (game.phase === PHASES.GAME_OVER) {
       base.revealedRoles = game.players.map(({ seat, nickname, role, alive }) => ({ seat, nickname, role, alive }));
@@ -493,7 +508,7 @@ export function buildRules(config, flow) {
           '4. 预言家行动（存在时）。',
           '5. 规则引擎统一结算夜间结果。',
           offline ? '6. 法官确认后公布夜间结果。' : '6. 法官确认结果，AI 播报天亮。',
-          offline ? '夜间技能以现场手势进行，由法官记录。玩家放下手机，听从法官指引。' : '某角色不存在时自动跳过，法官总控台仍记录跳过。所有行动先记录、后统一结算，与点击先后无关。',
+          offline ? '存活狼人在各自手机上一致选刀或空刀。女巫有解药时可在手机查看刀口，向法官示意用药，由法官记录。' : '某角色不存在时自动跳过，法官总控台仍记录跳过。所有行动先记录、后统一结算，与点击先后无关。',
         ],
       },
       {
@@ -529,7 +544,7 @@ export function buildRules(config, flow) {
           ? [
               '首个白天，愿意竞选的存活玩家报名并依次发言。',
               '最高票者当选；平票则平票者第二轮投票，再平票则本局无警长。',
-              '警长持有警徽，放逐投票计 1.5 票，并可决定白天发言顺序方向。',
+              offline ? '每天自由发言前，警长在手机选择警左或警右。跳过出局座位，警长最后发言，放逐投票计 1.5 票。' : '警长持有警徽，放逐投票计 1.5 票，并可决定白天发言顺序方向。',
               offline ? '警长出局后由法官记录现场的移交或撕毁决定，并记入公开日志。' : '警长出局时由出局警长在自己的手机上选择移交警徽或撕毁，并记入公开日志。',
             ]
           : ['本局未启用警长机制，没有警徽和加权票。'],

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ROLE_ART, VictoryScene } from '../components/GameArt';
+import PublishedVotes from '../components/PublishedVotes';
 import type { JudgePlayer, RoomView } from '../lib/api';
 import { ROLE_SKINS, CAMP_LABEL, phaseLabel, clock } from '../lib/roleMini';
 import { isMuted, onMuteChange, replay, setMuted, speakAnnouncement } from '../lib/speech';
@@ -149,6 +150,7 @@ export default function JudgeConsole({ view, send, busy }: { view: RoomView; sen
 
           {tab === 'control' && (
             <>
+              <PublishedVotes votes={game.publishedVotes} />
               {game.announcement?.text && (
                 <div className="announce">
                   <div className="an-label">

@@ -90,6 +90,7 @@ export interface TaskView {
     | 'seer'
     | 'vote'
     | 'sheriff-signup'
+    | 'sheriff-direction'
     | 'sheriff-vote'
     | 'hunter'
     | 'last-words'
@@ -97,7 +98,9 @@ export interface TaskView {
   targets?: number[];
   submitted?: boolean;
   blocked?: number | null;
-  teammates?: { seat: number; alive: boolean; vote: number | null }[];
+  teammates?: { seat: number; alive: boolean; vote: number | null; submitted?: boolean }[];
+  gameId?: string;
+  locked?: boolean;
   myVote?: number | null;
   antidote?: boolean;
   poison?: boolean;
@@ -146,7 +149,7 @@ export interface JudgeView {
   players: JudgePlayer[];
   night: {
     guard: { target: number; bySeat: number } | null;
-    wolfVotes: Record<string, number>;
+    wolfVotes: Record<string, number | null>;
     wolfTarget: number | null;
     records?: Partial<Record<RoleKey, { action: string; target: number | null }>>;
     witch: { action: string; target: number | null; bySeat: number } | null;
@@ -310,10 +313,29 @@ export interface DevState {
 }
 
 const TOKEN_KEY = (code: string) => `night-werewolf.token.${code}`;
+const RECENT_ROOM = 'night-werewolf.recent-room';
+const RESUME_WINDOW = 30 * 60 * 1000;
+
+export function rememberRoom(code: string) {
+  try {
+    localStorage.setItem(RECENT_ROOM, JSON.stringify({ code, at: Date.now() }));
+  } catch { /* storage unavailable */ }
+}
+
+export function recentRoom(): string | null {
+  try {
+    const record = JSON.parse(localStorage.getItem(RECENT_ROOM) || 'null');
+    return record && /^\d{6}$/.test(record.code) && Date.now() - record.at < RESUME_WINDOW
+      ? record.code : null;
+  } catch {
+    return null;
+  }
+}
 
 export function saveToken(code: string, token: string) {
   try {
     localStorage.setItem(TOKEN_KEY(code), token);
+    rememberRoom(code);
   } catch {
     /* ignore */
   }

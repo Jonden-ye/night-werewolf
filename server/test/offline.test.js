@@ -24,7 +24,13 @@ function setup(preset = '10', options = {}) {
     assert.ok(reply.ok, reply.error);
     return reply;
   };
-  return { room, game, judge, players, act, ok, advance: () => ok('advance') };
+  const wolvesChoose = (target) => {
+    for (const wolf of engine.aliveByRole(game, 'wolf')) {
+      const reply = roomAction(room, players[wolf.seat - 1], 'wolf.choose', { target, gameId: game.id, day: game.day });
+      assert.ok(reply.ok, reply.error);
+    }
+  };
+  return { room, game, judge, players, act, ok, wolvesChoose, advance: () => ok('advance') };
 }
 
 test('10 人：守卫、狼刀、解药、查验和守救冲突先预览后公开', () => {
@@ -47,9 +53,20 @@ test('10 人：守卫、狼刀、解药、查验和守救冲突先预览后公�
   ok('night.record', { target: 2, action: 'select' });
   assert.equal(act('night.record', { target: 4, action: 'select' }).ok, false);
   advance();
-  ok('night.record', { target: 2, action: 'select' });
-  assert.deepEqual(game.night.wolfVotes, {});
+  assert.equal(act('night.record', { target: 2, action: 'select' }).ok, false);
+  const team = engine.aliveByRole(game, 'wolf');
+  const choose = (seat, target) => roomAction(room, players[seat - 1], 'wolf.choose', { target, gameId: game.id, day: game.day });
+  assert.equal(choose(2, 2).ok, false);
+  for (const wolf of team) assert.ok(choose(wolf.seat, wolf === team[0] ? 4 : 2).ok);
+  assert.equal(act('advance').ok, false);
+  assert.deepEqual(roomView(room, players[0]).game, nightView);
+  assert.ok(choose(team[0].seat, 2).ok);
   advance();
+  assert.equal(roomView(room, players[4]).game.myTask.wolfTarget, 2);
+  game.witch.antidote = false;
+  assert.equal(roomView(room, players[4]).game.myTask, null);
+  game.witch.antidote = true;
+  assert.deepEqual(roomView(room, players[0]).game, nightView);
   assert.equal(act('night.record', { target: 4, action: 'save' }).ok, false);
   ok('night.record', { target: 2, action: 'save' });
   advance();
@@ -61,7 +78,7 @@ test('10 人：守卫、狼刀、解药、查验和守救冲突先预览后公�
   assert.deepEqual(roomView(room, players[0]).game, nightView);
   assert.equal(game.witch.antidote, true);
   assert.equal(game.players[1].alive, true);
-  assert.equal(game.audit.filter((item) => item.source === 'judge_offline').length, 4);
+  assert.equal(game.audit.filter((item) => item.source === 'judge_offline').length, 3);
   advance();
   assert.equal(game.phase, 'DAY_ANNOUNCEMENT');
   assert.equal(game.witch.antidote, false);
@@ -72,12 +89,12 @@ test('10 人：守卫、狼刀、解药、查验和守救冲突先预览后公�
 });
 
 test('12 人：警长报名、手动票型、白痴免死、警徽和猎人由法官处理', () => {
-  const { room, game, players, act, ok, advance } = setup('12', {
+  const { room, game, players, act, ok, wolvesChoose, advance } = setup('12', {
     forcedRoles: { 1: 'hunter', 2: 'idiot', 3: 'wolf', 4: 'seer', 5: 'witch', 6: 'villager' },
   });
   advance();
   advance();
-  ok('night.record', { action: 'pass' });
+  wolvesChoose(null);
   advance();
   ok('night.record', { action: 'poison', target: 6 });
   advance();
@@ -105,10 +122,19 @@ test('12 人：警长报名、手动票型、白痴免死、警徽和猎人由�
     }
   };
   castAll('sheriff.vote', 1);
+  const sheriffBallots = { ...game.sheriff.votes };
+  assert.deepEqual(roomView(room, players[1]).game.publishedVotes, []);
   assert.equal(game.sheriff.seat, null);
   assert.equal(game.phase, 'SHERIFF_ELECTION_VOTE');
   advance();
   assert.equal(game.sheriff.seat, 1);
+  assert.deepEqual(roomView(room, players[1]).game.publishedVotes[0].ballots, sheriffBallots);
+  assert.equal(game.phase, 'SHERIFF_DIRECTION');
+  assert.equal(roomView(room, players[0]).game.currentSpeaker, null);
+  const direction = { side: 'right', gameId: game.id, day: game.day };
+  assert.equal(roomAction(room, players[1], 'sheriff.direction', direction).ok, false);
+  assert.ok(roomAction(room, players[0], 'sheriff.direction', direction).ok);
+  assert.deepEqual(game.speech.order, [12, 11, 10, 9, 8, 7, 5, 4, 3, 2, 1]);
   while (game.speech.index < game.speech.order.length) ok('speech.next');
   advance();
   castAll('vote', 2);
@@ -121,7 +147,7 @@ test('12 人：警长报名、手动票型、白痴免死、警徽和猎人由�
   assert.equal(game.phase, 'NEXT_NIGHT');
   advance();
   advance();
-  ok('night.record', { action: 'select', target: 1 });
+  wolvesChoose(1);
   advance();
   ok('night.record', { action: 'pass' });
   advance();
@@ -134,8 +160,7 @@ test('12 人：警长报名、手动票型、白痴免死、警徽和猎人由�
   ok('badge.transfer', { seat: 3 });
   assert.equal(game.sheriff.seat, 3);
   advance();
-  advance();
-  assert.equal(game.phase, 'HUNTER_ACTION');
+  assert.equal(game.phase, 'HUNTER_ACTION', '第二晚被刀的猎人跳过遗言，仍可开枪');
   assert.equal(roomAction(room, players[0], 'hunter.shoot', { target: 3 }).ok, false);
   ok('hunter.shoot', { target: 3 });
   assert.equal(game.players[2].alive, false);
@@ -190,7 +215,10 @@ test('放逐平票后仅合资格玩家复投，上一轮选票不会进入新�
   advance();
   advance();
   assert.equal(game.phase, 'NEXT_NIGHT');
-  assert.equal(roomView(room, players[2]).game.publishedVotes.length, 2);
+  const rounds = roomView(room, players[2]).game.publishedVotes;
+  assert.deepEqual(rounds.map((vote) => vote.round), [1, 2]);
+  assert.deepEqual(rounds[0].ballots, { 1: null, 2: null, 3: 1, 4: 2, 5: null, 6: null });
+  assert.deepEqual(rounds[1].ballots, { 3: 1, 4: 2, 5: null, 6: null });
 });
 
 test('自爆由法官确认，胜利和赛后身份须二次确认才公开', async () => {
@@ -220,7 +248,7 @@ test('自爆由法官确认，胜利和赛后身份须二次确认才公开', as
 test('9 人预女猎整局到胜负与重开：上警平票、猎人开枪带狼、战报落库与新局状态清空', async () => {
   const store = await import('../store.js');
   const beforeCount = store.listResults().length;
-  const { room, game, judge, players, ok, advance } = setup('9', {
+  const { room, game, judge, players, ok, wolvesChoose, advance } = setup('9', {
     forcedRoles: {
       1: 'wolf', 2: 'wolf', 3: 'wolf',
       4: 'seer', 5: 'witch', 6: 'hunter',
@@ -239,7 +267,7 @@ test('9 人预女猎整局到胜负与重开：上警平票、猎人开枪带狼
   // 第 1 夜：狼刀 6 号猎人，女巫不救不毒，预言家查验 1 号狼人
   advance(); // DEALING -> NIGHT_BEGIN
   advance(); // NIGHT_BEGIN -> NIGHT_WEREWOLF
-  ok('night.record', { action: 'select', target: 6 });
+  wolvesChoose(6);
   advance(); // -> NIGHT_WITCH
   ok('night.record', { action: 'pass' });
   advance(); // -> NIGHT_SEER
@@ -262,6 +290,9 @@ test('9 人预女猎整局到胜负与重开：上警平票、猎人开枪带狼
       advance();
     } else if (game.phase === 'HUNTER_ACTION') {
       ok('hunter.shoot', { target: 1 });
+    } else if (game.phase === 'SHERIFF_DIRECTION') {
+      assert.ok(roomAction(room, players[3], 'sheriff.direction', { side: 'left', gameId: game.id, day: game.day }).ok);
+      assert.deepEqual(game.speech.order, [5, 7, 8, 9, 2, 3, 4]);
     } else {
       advance();
     }
@@ -280,7 +311,7 @@ test('9 人预女猎整局到胜负与重开：上警平票、猎人开枪带狼
   // 第 2 夜：剩 3 号孤狼空刀，女巫毒杀 3 号狼人 -> 好人屠狼获胜草稿
   advance(); // -> NIGHT_BEGIN
   advance(); // -> NIGHT_WEREWOLF
-  ok('night.record', { action: 'pass' });
+  wolvesChoose(null);
   advance(); // -> NIGHT_WITCH
   ok('night.record', { action: 'poison', target: 3 });
   advance(); // -> NIGHT_SEER
@@ -313,7 +344,7 @@ test('9 人预女猎整局到胜负与重开：上警平票、猎人开枪带狼
 test('12 人标准局屠边整局到狼人胜利：全部平民出局触发屠边草稿并二次确认终局', async () => {
   const store = await import('../store.js');
   const beforeCount = store.listResults().length;
-  const { room, game, judge, players, ok, advance } = setup('12', {
+  const { room, game, judge, players, ok, wolvesChoose, advance } = setup('12', {
     forcedRoles: {
       1: 'wolf', 2: 'wolf', 3: 'wolf', 4: 'wolf',
       5: 'villager', 6: 'villager', 7: 'villager', 8: 'villager',
@@ -331,7 +362,7 @@ test('12 人标准局屠边整局到狼人胜利：全部平民出局触发屠�
   // 第 1 夜：狼刀 5 号平民，女巫毒 6 号平民
   advance();
   advance();
-  ok('night.record', { action: 'select', target: 5 });
+  wolvesChoose(5);
   advance();
   ok('night.record', { action: 'poison', target: 6 });
   advance();
@@ -351,7 +382,7 @@ test('12 人标准局屠边整局到狼人胜利：全部平民出局触发屠�
   // 第 2 夜：狼刀最后一名平民 8 号 -> 屠边达成！
   advance();
   advance();
-  ok('night.record', { action: 'select', target: 8 });
+  wolvesChoose(8);
   advance();
   ok('night.record', { action: 'pass' });
   advance();

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CARD_BACK, ROLE_ART, VictoryScene } from '../components/GameArt';
+import PublishedVotes from '../components/PublishedVotes';
 import type { RoomView, TaskView } from '../lib/api';
 import { ROLE_SKINS, CAMP_LABEL, phaseLabel, clock } from '../lib/roleMini';
 import { isMuted, onMuteChange, setMuted } from '../lib/speech';
@@ -31,6 +32,9 @@ export default function PlayerGame({ view, send, busy }: { view: RoomView; send:
   const [badgeChoice, setBadgeChoice] = useState('');
   const [identityOpen, setIdentityOpen] = useState(false);
   const [artReady, setArtReady] = useState(false);
+  const [voteModalOpen, setVoteModalOpen] = useState(false);
+  const [tipsHidden, setTipsHidden] = useState(false);
+  const lastVoteKey = useRef<string | null>(null);
 
   const task: TaskView | null = game.myTask;
   const role = game.myRole ?? null;
@@ -38,6 +42,10 @@ export default function PlayerGame({ view, send, busy }: { view: RoomView; send:
   const skin = role ? ROLE_SKINS[role] : null;
   const phase = game.phase;
   const p = phaseLabel(phase);
+  const isVoteTask = Boolean(task && (task.type === 'vote' || task.type === 'sheriff-vote') && !task.submitted);
+  const voteBallotKey = isVoteTask
+    ? `${game.gameId ?? ''}:${game.day}:${phase}:${game.ballotId ?? ''}:${task!.type}:${task!.round ?? 1}`
+    : null;
 
   useEffect(() => onMuteChange(setMutedState), []);
 
@@ -108,7 +116,19 @@ export default function PlayerGame({ view, send, busy }: { view: RoomView; send:
   useEffect(() => {
     setTarget(null);
     setWitchAction(null);
-  }, [phase, game.day, game.ballotId]);
+  }, [phase, game.day, game.ballotId, task?.round]);
+
+  useEffect(() => {
+    if (!voteBallotKey) {
+      setVoteModalOpen(false);
+      lastVoteKey.current = null;
+      return;
+    }
+    if (lastVoteKey.current !== voteBallotKey) {
+      lastVoteKey.current = voteBallotKey;
+      setVoteModalOpen(true);
+    }
+  }, [voteBallotKey]);
 
   useEffect(() => {
     if (phase === 'NIGHT_WAIT') setIdentityOpen(false);
@@ -142,6 +162,16 @@ export default function PlayerGame({ view, send, busy }: { view: RoomView; send:
     };
 
     switch (task.type) {
+      case 'sheriff-direction':
+        return <div className="panel action-panel">
+          <h2 className="h3">警长决定发言顺序</h2>
+          <p>选定后开始点名，跳过出局座位，你最后发言。</p>
+          <div className="btn-row">{(['left', 'right'] as const).map((side, i) =>
+            <button key={side} className="btn btn-gold" disabled={!!busy}
+              onClick={() => send('sheriff.direction', { side, gameId: task.gameId, day: game.day })}>
+              警{side === 'left' ? '左' : '右'} · 从 {task.targets?.[i]} 号开始
+            </button>)}</div>
+        </div>;
       case 'guard': {
         return (
           <div className="panel action-panel">
@@ -284,42 +314,32 @@ export default function PlayerGame({ view, send, busy }: { view: RoomView; send:
         );
       }
       case 'vote': {
-        const candidates = task.targets ?? [];
+        if (task.submitted) {
+          return (
+            <div className="panel vote-reopen-bar is-done" role="status">
+              <div className="vr-head">
+                <Icon.Check size={16} />
+                <span>
+                  本轮投票已提交
+                  {task.myVote != null ? ` · 已投 ${task.myVote} 号` : ' · 已弃票'}
+                </span>
+              </div>
+              <div className="tiny muted">等待其他玩家完成投票与法官公布结果。</div>
+            </div>
+          );
+        }
+        if (voteModalOpen) return null;
         return (
-          <div className="panel action-panel">
-            <div className="ap-title">{(task.round ?? 1) > 1 ? '放逐 PK 复投' : '投票放逐'} · 第 {task.round ?? 1} 轮</div>
-            <div className="ap-desc">
-              每人只有一次机会，提交后不可修改；可以弃票，但不能投自己。警长拥有 1.5 票。
-              {task.myVote != null && <b style={{ color: 'var(--green)' }}> 你已投 {task.myVote} 号。</b>}
+          <div className="panel vote-reopen-bar is-exile">
+            <div className="vr-head">
+              <Icon.Vote size={17} />
+              <span>{(task.round ?? 1) > 1 ? '放逐 PK 复投' : '放逐投票'}进行中 · 请尽快表决</span>
             </div>
-            <SeatGridPick
-              players={game.players}
-              canPick={(s) => candidates.includes(s)}
-              target={target}
-              onPick={setTarget}
-            />
-            <div className="btn-row" style={{ marginTop: 12 }}>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                disabled={busy === 'vote' || task.submitted}
-                onClick={() => send('vote', { target: null }).then((ok) => ok && toast('已弃票', 'ok'))}
-              >
-                弃票
-              </button>
-              <button
-                type="button"
-                className="btn btn-gold"
-                disabled={!target || busy === 'vote' || task.submitted}
-                onClick={async () => {
-                  const ok = await send('vote', { target });
-                  if (ok) toast(`已投票 ${target} 号`, 'ok');
-                }}
-              >
-                <Icon.Vote size={16} />
-                投给 {target ? `${target} 号` : '目标'}
-              </button>
-            </div>
+            <div className="tiny">你尚未提交本轮选票，点击下方按钮打开醒目投票弹窗。</div>
+            <button type="button" className="btn btn-vote-primary btn-block" onClick={() => setVoteModalOpen(true)}>
+              <Icon.Vote size={16} />
+              立即打开投票弹窗
+            </button>
           </div>
         );
       }
@@ -363,26 +383,32 @@ export default function PlayerGame({ view, send, busy }: { view: RoomView; send:
         );
       }
       case 'sheriff-vote': {
-        const candidates = task.targets ?? [];
-        return (
-          <div className="panel action-panel">
-            <div className="ap-title">警长竞选投票</div>
-            <div className="ap-desc">选择一位候选人，或者弃票。上警的玩家不能投票。</div>
-            <SeatGridPick players={game.players} canPick={(s) => candidates.includes(s)} target={target} onPick={setTarget} />
-            <div className="btn-row" style={{ marginTop: 12 }}>
-              <button type="button" className="btn btn-ghost" disabled={busy === 'sheriff.vote'} onClick={() => send('sheriff.vote', { target: null })}>
-                弃票
-              </button>
-              <button
-                type="button"
-                className="btn btn-gold"
-                disabled={!target || busy === 'sheriff.vote'}
-                onClick={() => send('sheriff.vote', { target }).then((ok) => ok && toast(`已投 ${target} 号`, 'ok'))}
-              >
-                <Icon.Crown size={16} />
-                投给 {target ? `${target} 号` : '候选人'}
-              </button>
+        if (task.submitted) {
+          return (
+            <div className="panel vote-reopen-bar is-done" role="status">
+              <div className="vr-head">
+                <Icon.Check size={16} />
+                <span>
+                  警长选票已提交
+                  {task.myVote != null ? ` · 已投 ${task.myVote} 号` : ' · 已弃票'}
+                </span>
+              </div>
+              <div className="tiny muted">等待其他玩家完成投票与法官公布结果。</div>
             </div>
+          );
+        }
+        if (voteModalOpen) return null;
+        return (
+          <div className="panel vote-reopen-bar is-sheriff">
+            <div className="vr-head">
+              <Icon.Crown size={17} />
+              <span>警长竞选投票进行中 · 请尽快表决</span>
+            </div>
+            <div className="tiny">你尚未提交警长选票，点击下方按钮打开投票弹窗。</div>
+            <button type="button" className="btn btn-vote-sheriff btn-block" onClick={() => setVoteModalOpen(true)}>
+              <Icon.Crown size={16} />
+              立即打开警长投票
+            </button>
           </div>
         );
       }
@@ -500,6 +526,30 @@ export default function PlayerGame({ view, send, busy }: { view: RoomView; send:
         <Icon.Moon size={28} className="gold" />
         <h1 className="h2">第 {game.day} 夜 · 夜幕降临</h1>
         <p>请听从现场法官指引。</p>
+        {role && (
+          <RoleTipsBar
+            role={role}
+            hidden={tipsHidden}
+            onToggleHidden={() => setTipsHidden((prev) => !prev)}
+            compact
+          />
+        )}
+        {task?.type === 'wolf' && <section className="action-panel">
+          <h2>狼队选刀</h2>
+          <p>{task.locked ? '全队已确认，等待法官推进。' : '每名存活狼人选择同一座位或全部空刀后锁定。达成一致前可以改选。'}</p>
+          <ul>{task.teammates?.map((wolf) => <li key={wolf.seat}>{wolf.seat} 号狼人 · {wolf.submitted ? wolf.vote == null ? '空刀' : `选择 ${wolf.vote} 号` : '未选'}</li>)}</ul>
+          {!task.locked && <>
+            <SeatGridPick players={game.players} canPick={() => true} target={target} onPick={setTarget} />
+            <div className="btn-row">
+              <button className="btn btn-danger" disabled={!!busy || target == null} onClick={() => send('wolf.choose', { target, day: game.day, gameId: task.gameId })}>确认袭击{target == null ? '目标' : ` ${target} 号`}</button>
+              <button className="btn btn-ghost" disabled={!!busy} onClick={() => send('wolf.choose', { target: null, day: game.day, gameId: task.gameId })}>选择空刀</button>
+            </div>
+          </>}
+        </section>}
+        {task?.type === 'witch' && <section className="action-panel">
+          <h2>{task.wolfTarget == null ? '今晚无人被袭击' : `今晚被袭击的是 ${task.wolfTarget} 号`}</h2>
+          <p>{task.wolfTarget === meSeat && !task.selfSaveAllowed ? '今晚不能自救。' : ''}请向法官示意是否用药，由法官记录。</p>
+        </section>}
         <details><summary>查看我的身份牌</summary>
           {role && <RoleCard role={role} compact />}
         </details>
@@ -536,6 +586,15 @@ export default function PlayerGame({ view, send, busy }: { view: RoomView; send:
           </div>
         </div>
       </div>
+
+      {role && (
+        <RoleTipsBar
+          role={role}
+          hidden={tipsHidden}
+          onToggleHidden={() => setTipsHidden((prev) => !prev)}
+          onOpenCard={() => setIdentityOpen(true)}
+        />
+      )}
 
       {game.badgePending && (
         <div className="panel gold-line">
@@ -618,6 +677,7 @@ export default function PlayerGame({ view, send, busy }: { view: RoomView; send:
 
       <div className="player-layout">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <PublishedVotes votes={game.publishedVotes} />
           {game.vote?.revealed && game.vote.result && (
             <div className="panel gold-line">
               <div className="panel-head">
@@ -682,15 +742,6 @@ export default function PlayerGame({ view, send, busy }: { view: RoomView; send:
           {game.revealedRoles && <section className="panel" aria-label="赛后身份公布">
             <h2 className="h3">赛后身份公布</h2>
             <ul className="director-list">{game.revealedRoles.map((player) => <li key={player.seat}>{player.seat} 号 · {player.nickname} · {ROLE_SKINS[player.role].name} · {player.alive ? '存活' : '出局'}</li>)}</ul>
-          </section>}
-
-          {!!game.publishedVotes?.length && <section className="panel" aria-label="历史票型">
-            <h2 className="h3">历史票型</h2>
-            {game.publishedVotes.map((vote) => <details key={`${vote.day}:${vote.kind}:${vote.round}`}>
-              <summary>第 {vote.day} 天 · {vote.kind === 'sheriff' ? '警长' : '放逐'} · 第 {vote.round} 轮</summary>
-              <VoteBars result={vote.result} />
-              <ul className="director-list">{Object.entries(vote.ballots).map(([seat, target]) => <li key={seat}>{seat} 号 → {target == null ? '弃票' : `${target} 号`}{Number(seat) === vote.sheriffSeat ? '（警长 1.5 票）' : ''}</li>)}</ul>
-            </details>)}
           </section>}
 
           {!subtasks && !waitingForSheriffVote && myAlive && !winner && (
@@ -859,6 +910,35 @@ export default function PlayerGame({ view, send, busy }: { view: RoomView; send:
         <a className="btn btn-ghost" href="#game-history"><Icon.List size={15} /> 事件</a>
       </nav>
 
+      {isVoteTask && voteModalOpen && task && (
+        <VoteModal
+          task={task}
+          players={game.players}
+          target={target}
+          setTarget={setTarget}
+          busy={busy}
+          onClose={() => setVoteModalOpen(false)}
+          onAbstain={async () => {
+            const actionType = task.type === 'sheriff-vote' ? 'sheriff.vote' : 'vote';
+            const ok = await send(actionType, { target: null });
+            if (ok) {
+              setVoteModalOpen(false);
+              toast('已弃票', 'ok');
+            }
+          }}
+          onSubmit={async () => {
+            if (!target) return;
+            const actionType = task.type === 'sheriff-vote' ? 'sheriff.vote' : 'vote';
+            const picked = target;
+            const ok = await send(actionType, { target: picked });
+            if (ok) {
+              setVoteModalOpen(false);
+              toast(`已投票 ${picked} 号`, 'ok');
+            }
+          }}
+        />
+      )}
+
       {identityOpen && role && (
         <Modal
           title={`${skin?.name} · ${CAMP_LABEL[role === 'wolf' ? 'wolf' : 'good']}`}
@@ -873,18 +953,179 @@ export default function PlayerGame({ view, send, busy }: { view: RoomView; send:
           <div className="identity-reveal">
             {artReady && <RoleCard role={role} compact />}
             <div className="tiny muted" style={{ lineHeight: 1.8 }}>
-              {role === 'wolf' && '夜间与队友一起决定袭击目标；白天可以伪装成好人发言。'}
-              {role === 'villager' && '没有夜间技能，靠白天的发言、推理与投票找出狼人。'}
-              {role === 'seer' && '每晚查验一名玩家的阵营，查验结果仅自己可见。注意保护自己。'}
-              {role === 'witch' && '一瓶解药可以救回当晚被袭击的人，一瓶毒药可以毒杀一人，每晚最多用一瓶。'}
-              {role === 'hunter' && '被狼人袭击或被投票放逐时可以开枪带走一人；被女巫毒杀不能开枪。'}
-              {role === 'idiot' && '首次被投票放逐时翻牌免死，之后失去投票权，但仍可以发言。'}
-              {role === 'guard' && '每晚守护一人使其免于狼人袭击，不能连续两晚守同一人，也可以守自己。'}
+              <div style={{ color: 'var(--text)', fontWeight: 600, marginBottom: 6 }}>{skin?.abilityTip}</div>
+              {skin?.ruleTips.map((tip) => (
+                <div key={tip}>• {tip}</div>
+              ))}
             </div>
           </div>
         </Modal>
       )}
     </section>
+  );
+}
+
+/* ---------------- 身份常驻小贴士 ---------------- */
+
+function RoleTipsBar({
+  role,
+  hidden,
+  onToggleHidden,
+  onOpenCard,
+  compact = false,
+}: {
+  role: NonNullable<NonNullable<RoomView['game']>['myRole']>;
+  hidden: boolean;
+  onToggleHidden: () => void;
+  onOpenCard?: () => void;
+  compact?: boolean;
+}) {
+  const skin = ROLE_SKINS[role];
+  const campTone = skin.camp === 'wolf' ? 'is-wolf' : 'is-good';
+  return (
+    <aside
+      className={`role-tips-bar ${campTone}${compact ? ' is-compact' : ''}`}
+      style={{ ['--tip-accent' as string]: skin.color, ['--tip-glow' as string]: skin.glow }}
+      aria-label="我的身份小贴士"
+    >
+      <div className="rtb-top">
+        <span className="rtb-badge">
+          <Icon.Sparkle size={13} />
+          身份小贴士
+        </span>
+        {!hidden ? (
+          <div className="rtb-role">
+            <RoleGlyph role={role} size={24} />
+            <strong>{skin.name}</strong>
+            <span className="rtb-camp">{skin.roleTag}</span>
+          </div>
+        ) : (
+          <span className="rtb-masked">已防窥隐藏身份与规则</span>
+        )}
+        <div className="rtb-actions">
+          {onOpenCard && !hidden && (
+            <button type="button" className="rtb-btn" onClick={onOpenCard}>
+              身份牌
+            </button>
+          )}
+          <button type="button" className="rtb-btn" onClick={onToggleHidden}>
+            {hidden ? '显示贴士' : '防窥隐藏'}
+          </button>
+        </div>
+      </div>
+      {!hidden && (
+        <div className="rtb-body">
+          <div className="rtb-ability">
+            <b>技能说明：</b>
+            {skin.abilityTip}
+          </div>
+          <div className="rtb-rules">
+            {skin.ruleTips.map((tip) => (
+              <span key={tip} className="rtb-rule-pill">
+                {tip}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+    </aside>
+  );
+}
+
+/* ---------------- 醒目投票弹窗 ---------------- */
+
+function VoteModal({
+  task,
+  players,
+  target,
+  setTarget,
+  busy,
+  onClose,
+  onAbstain,
+  onSubmit,
+}: {
+  task: TaskView;
+  players: SeatLike[];
+  target: number | null;
+  setTarget: (seat: number | null) => void;
+  busy: string | null;
+  onClose: () => void;
+  onAbstain: () => Promise<void>;
+  onSubmit: () => Promise<void>;
+}) {
+  const isSheriff = task.type === 'sheriff-vote';
+  const candidates = task.targets ?? [];
+  const submitting = busy === (isSheriff ? 'sheriff.vote' : 'vote');
+  const title = isSheriff
+    ? `警长竞选投票${(task.round ?? 1) > 1 ? ` · 第 ${task.round} 轮` : ''}`
+    : `${(task.round ?? 1) > 1 ? '放逐 PK 复投' : '投票放逐'} · 第 ${task.round ?? 1} 轮`;
+  const desc = isSheriff
+    ? '选择一位上警候选人，或选择弃票。上警候选人本轮不能投票，选定提交后弹窗自动关闭。'
+    : '每人只有一次机会，提交后不可修改；可以弃票，不能投自己。警长拥有 1.5 票，提交后弹窗自动关闭。';
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return (
+    <div
+      className={`modal-mask vote-modal-mask ${isSheriff ? 'is-sheriff' : 'is-exile'}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
+      <div
+        className={`modal action-panel vote-modal ${isSheriff ? 'is-sheriff' : 'is-exile'}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="vm-ribbon" aria-hidden />
+        <div className="vm-head">
+          <span className="vm-live-pill">
+            <span className="vm-pulse" />
+            {isSheriff ? '警长表决 · 请投票' : '投票环节 · 请立即表决'}
+          </span>
+          <button type="button" className="vm-close" onClick={onClose} title="稍后再投，先看战况">
+            先看战况
+          </button>
+        </div>
+        <h3 className="ap-title vm-title">
+          {isSheriff ? <Icon.Crown size={20} /> : <Icon.Vote size={20} />}
+          <span>{title}</span>
+        </h3>
+        <div className="ap-desc vm-desc">{desc}</div>
+        <SeatGridPick
+          players={players}
+          canPick={(s) => candidates.includes(s)}
+          target={target}
+          onPick={setTarget}
+        />
+        <div className="btn-row vm-actions">
+          <button
+            type="button"
+            className="btn btn-vote-abstain"
+            disabled={submitting || task.submitted}
+            onClick={onAbstain}
+          >
+            弃票
+          </button>
+          <button
+            type="button"
+            className={`btn ${isSheriff ? 'btn-vote-sheriff' : 'btn-vote-primary'}`}
+            disabled={!target || submitting || task.submitted}
+            onClick={onSubmit}
+          >
+            {isSheriff ? <Icon.Crown size={16} /> : <Icon.Vote size={16} />}
+            {isSheriff
+              ? `投给 ${target ? `${target} 号` : '候选人'}`
+              : `投给 ${target ? `${target} 号` : '目标'}`}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

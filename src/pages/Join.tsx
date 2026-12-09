@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, readToken, saveToken } from '../lib/api';
-import { Icon, SectionTitle, Segmented, useToast } from '../components/ui';
+import { SectionTitle, Segmented } from '../components/ui';
+import ResumeRoom from '../components/ResumeRoom';
 
 export default function Join() {
   const [params] = useSearchParams();
   const nav = useNavigate();
   const loc = useLocation();
-  const toast = useToast();
   const [code, setCode] = useState(params.get('code')?.replace(/\D/g, '').slice(0, 6) ?? '');
   const [nickname, setNickname] = useState('');
   const [judgeInvite, setJudgeInvite] = useState('');
@@ -66,6 +66,7 @@ export default function Join() {
       </header>
 
       <form className="panel" onSubmit={submit}>
+        <ResumeRoom roomCode={code} />
         <div className="field">
           <label htmlFor="code">房间号</label>
           <input
@@ -125,18 +126,6 @@ export default function Join() {
         <button className="btn btn-gold btn-block btn-lg" type="submit" disabled={busy}>
           {busy ? '正在加入…' : type === 'judge' ? '进入法官台' : '加入房间'}
         </button>
-
-        {existing && (
-          <button
-            type="button"
-            className="btn btn-ghost btn-block"
-            style={{ marginTop: 10 }}
-            onClick={() => nav(`/room/${code}`, { replace: true })}
-          >
-            <Icon.Refresh size={15} />
-            用上次的身份回到房间 {code}
-          </button>
-        )}
 
         <div className="tiny dim" style={{ marginTop: 12, textAlign: 'center', lineHeight: 1.7 }}>
           {loc.state && (loc.state as { msg?: string }).msg ? (loc.state as { msg?: string }).msg : '还没有房间？'} ·{' '}

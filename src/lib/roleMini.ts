@@ -8,6 +8,10 @@ export interface RoleSkin {
   glow: string;
   tagline: string;
   short: string;
+  camp: 'wolf' | 'good';
+  roleTag: string;
+  abilityTip: string;
+  ruleTips: string[];
 }
 
 export const ROLE_SKINS: Record<RoleKey, RoleSkin> = {
@@ -19,6 +23,14 @@ export const ROLE_SKINS: Record<RoleKey, RoleSkin> = {
     glow: 'rgba(199, 56, 78, 0.34)',
     tagline: '夜间与同伴共同袭击',
     short: '每夜与狼队友协商，共同袭击一名玩家。',
+    camp: 'wolf',
+    roleTag: '狼人阵营',
+    abilityTip: '每夜与狼队友共同袭击一名存活玩家，白天伪装好人发言与投票。',
+    ruleTips: [
+      '夜间须存活狼人达成一致（或全体空刀）后锁定',
+      '袭击可被守卫抵挡或女巫解药救回，守救同人仍出局',
+      '不可袭击已出局玩家',
+    ],
   },
   villager: {
     key: 'villager',
@@ -28,6 +40,14 @@ export const ROLE_SKINS: Record<RoleKey, RoleSkin> = {
     glow: 'rgba(120, 130, 160, 0.3)',
     tagline: '凭发言与投票找出狼人',
     short: '没有特殊技能，通过发言、推理与投票找出狼人。',
+    camp: 'good',
+    roleTag: '好人阵营',
+    abilityTip: '无夜间技能，白天通过发言、推理与放逐投票找出狼人。',
+    ruleTips: [
+      '夜间全程闭眼，无须操作',
+      '白天自由发言并参与放逐投票',
+      '屠边局中平民全部出局将导致狼人获胜',
+    ],
   },
   seer: {
     key: 'seer',
@@ -37,6 +57,14 @@ export const ROLE_SKINS: Record<RoleKey, RoleSkin> = {
     glow: 'rgba(86, 124, 220, 0.34)',
     tagline: '每夜查验一名玩家身份',
     short: '每晚可查验一名玩家是好人还是狼人。',
+    camp: 'good',
+    roleTag: '好人阵营 · 神职',
+    abilityTip: '每夜查验一名存活玩家，仅能得知其属于「好人」还是「狼人」。',
+    ruleTips: [
+      '每夜可查 1 人，不限次数',
+      '不能查验自己或已出局玩家，不知具体神职',
+      '白天可自主决定是否公开验人结果',
+    ],
   },
   witch: {
     key: 'witch',
@@ -46,6 +74,14 @@ export const ROLE_SKINS: Record<RoleKey, RoleSkin> = {
     glow: 'rgba(64, 186, 140, 0.34)',
     tagline: '一瓶解药，一瓶毒药',
     short: '拥有一瓶解药与一瓶毒药，每晚最多使用一瓶。',
+    camp: 'good',
+    roleTag: '好人阵营 · 神职',
+    abilityTip: '拥有 1 瓶解药和 1 瓶毒药（各用一次），每夜最多使用一瓶。',
+    ruleTips: [
+      '解药救当晚被袭击者，第二夜起不可自救',
+      '毒药可毒杀任意存活玩家且无视守卫',
+      '不可同夜双药；与守卫同守同救同一目标仍出局',
+    ],
   },
   hunter: {
     key: 'hunter',
@@ -55,6 +91,14 @@ export const ROLE_SKINS: Record<RoleKey, RoleSkin> = {
     glow: 'rgba(224, 150, 66, 0.34)',
     tagline: '出局时可带走一人',
     short: '出局时若开枪条件成立，可带走一名玩家。',
+    camp: 'good',
+    roleTag: '好人阵营 · 神职',
+    abilityTip: '被狼人袭击或白天投票放逐出局时，可开枪带走一名存活玩家。',
+    ruleTips: [
+      '仅 1 次机会，也可选择放弃开枪',
+      '被女巫毒杀时无法开枪，不能对自己开枪',
+      '开枪后仍可正常发表遗言',
+    ],
   },
   idiot: {
     key: 'idiot',
@@ -64,6 +108,14 @@ export const ROLE_SKINS: Record<RoleKey, RoleSkin> = {
     glow: 'rgba(84, 190, 186, 0.32)',
     tagline: '首次被放逐翻牌免死',
     short: '首次被投票放逐时翻牌免死，之后失去投票权。',
+    camp: 'good',
+    roleTag: '好人阵营 · 神职',
+    abilityTip: '首次被白天投票放逐时翻牌免死，继续发言但永久失去投票权。',
+    ruleTips: [
+      '仅首次被放逐可免死，翻牌不触发遗言',
+      '若为警长仍保留警徽，但无投票权',
+      '夜间遇袭或二次被放逐正常出局',
+    ],
   },
   guard: {
     key: 'guard',
@@ -73,6 +125,14 @@ export const ROLE_SKINS: Record<RoleKey, RoleSkin> = {
     glow: 'rgba(96, 116, 200, 0.32)',
     tagline: '每夜守护一人',
     short: '每夜可守护一名玩家，使其当晚免于狼人袭击。',
+    camp: 'good',
+    roleTag: '好人阵营 · 神职',
+    abilityTip: '每夜守护一名存活玩家（含自己），抵挡当晚狼人袭击。',
+    ruleTips: [
+      '不能连续两晚守护同一名玩家',
+      '可以守护自己，但无法抵挡女巫毒药',
+      '与女巫解药同时保护同一目标时目标仍出局',
+    ],
   },
 };
 
@@ -99,6 +159,7 @@ export const PHASE_LABEL: Record<string, { name: string; short: string; hint: st
   SHERIFF_ELECTION_SPEECH: { name: '警长竞选 · 发言', short: '竞选', hint: '候选人依次发言' },
   SHERIFF_ELECTION_VOTE: { name: '警长竞选 · 投票', short: '竞选', hint: '未上警玩家投票选出警长' },
   DAY_SPEECH: { name: '白天 · 自由发言', short: '发言', hint: '无需计时，法官控制节奏' },
+  SHERIFF_DIRECTION: { name: '警长选择发言方向', short: '定序', hint: '等待警长选择警左或警右' },
   PK_SPEECH: { name: '白天 · 平票 PK 发言', short: 'PK', hint: '平票者依次发言' },
   VOTING: { name: '白天 · 投票放逐', short: '投票', hint: '所有存活玩家投票，提交后不可更改' },
   VOTE_RESULT: { name: '白天 · 公布票型', short: '计票', hint: '公布本轮票型与放逐结果' },
